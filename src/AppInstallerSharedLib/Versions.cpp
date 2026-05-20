@@ -181,6 +181,15 @@ namespace AppInstaller::Utility
             return false;
         }
 
+        // Fast path: if the stored version strings are identical, the parsed parts
+        // must also be identical (same input => same Assign() output), so skip the
+        // per-part loop entirely.  This is the common case when the same version
+        // string appears in multiple places (e.g. installed vs. available catalog).
+        if (!m_version.empty() && m_version == other.m_version)
+        {
+            return true;
+        }
+
         if ((IsBaseVersionLatest() && other.IsBaseVersionLatest()) ||
             (IsBaseVersionUnknown() && other.IsBaseVersionUnknown()))
         {

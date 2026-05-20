@@ -10,6 +10,18 @@
 #include "winget/Filesystem.h"
 #include "winget/MsiExecArguments.h"
 
+namespace std
+{
+    template<>
+    struct hash<AppInstaller::StringResource::StringId>
+    {
+        size_t operator()(const AppInstaller::StringResource::StringId& id) const noexcept
+        {
+            return std::hash<std::wstring_view>{}(id);
+        }
+    };
+}
+
 namespace AppInstaller::Manifest
 {
     namespace
@@ -31,7 +43,7 @@ namespace AppInstaller::Manifest
             // Each entry here must have a corresponding WINGET_DEFINE_RESOURCE_STRINGID in
             // ManifestValidation.h (ManifestError namespace) and a value in the
             // ManifestErrorId enum in src/WinGetUtilInterop/Common/ManifestErrorId.cs.
-            static std::map<AppInstaller::StringResource::StringId, std::string_view> ErrorIdToMessageMap = {
+            static std::unordered_map<AppInstaller::StringResource::StringId, std::string_view> ErrorIdToMessageMap = {
                 { AppInstaller::Manifest::ManifestError::InvalidRootNode, "Encountered unexpected root node."sv },
                 { AppInstaller::Manifest::ManifestError::FieldUnknown, "Unknown field."sv },
                 { AppInstaller::Manifest::ManifestError::FieldIsNotPascalCase, "All field names should be PascalCased."sv },
@@ -114,6 +126,7 @@ namespace AppInstaller::Manifest
     std::vector<ValidationError> ValidateManifest(const Manifest& manifest, const ManifestValidateOption& options)
     {
         std::vector<ValidationError> resultErrors;
+        resultErrors.reserve(8);
 
         // Channel is not supported currently
         if (!manifest.Channel.empty())

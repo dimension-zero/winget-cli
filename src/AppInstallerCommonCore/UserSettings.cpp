@@ -255,25 +255,29 @@ namespace AppInstaller::Settings
 
         WINGET_VALIDATE_SIGNATURE(ProgressBarVisualStyle)
         {
-            std::string lowerValue = ToLower(value);
+            static constexpr std::string_view s_style_accent = "accent";
+            static constexpr std::string_view s_style_rainbow = "rainbow";
+            static constexpr std::string_view s_style_retro = "retro";
+            static constexpr std::string_view s_style_sixel = "sixel";
+            static constexpr std::string_view s_style_disabled = "disabled";
 
-            if (value == "accent")
+            if (Utility::CaseInsensitiveEquals(value, s_style_accent))
             {
                 return VisualStyle::Accent;
             }
-            else if (value == "rainbow")
+            else if (Utility::CaseInsensitiveEquals(value, s_style_rainbow))
             {
                 return VisualStyle::Rainbow;
             }
-            else if (value == "retro")
+            else if (Utility::CaseInsensitiveEquals(value, s_style_retro))
             {
                 return VisualStyle::Retro;
             }
-            else if (value == "sixel")
+            else if (Utility::CaseInsensitiveEquals(value, s_style_sixel))
             {
                 return VisualStyle::Sixel;
             }
-            else if (value == "disabled")
+            else if (Utility::CaseInsensitiveEquals(value, s_style_disabled))
             {
                 return VisualStyle::Disabled;
             }

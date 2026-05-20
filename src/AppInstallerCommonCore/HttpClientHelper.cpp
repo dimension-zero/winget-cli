@@ -74,56 +74,57 @@ namespace AppInstaller::Http
         const HttpClientHelper::HttpRequestHeaders& authHeaders) const
     {
         AICLI_LOG(Repo, Info, << "Sending http POST request to: " << utility::conversions::to_utf8string(uri));
-        web::http::client::http_client client = GetClient(uri);
+        web::http::client::http_client& client = GetClient(uri);
         web::http::http_request request{ web::http::methods::POST };
         request.headers().set_content_type(web::http::details::mime_types::application_json);
         request.set_body(body.serialize());
 
-        // Add headers
-        for (auto& pair : headers)
+        auto addHeaders = [&](const HttpRequestHeaders& headerMap)
         {
-            request.headers().add(pair.first, pair.second);
-        }
+            for (const auto& pair : headerMap)
+            {
+                request.headers().add(pair.first, pair.second);
+            }
+        };
+
+        addHeaders(headers);
         EnsureDefaultUserAgent(request);
 
         AICLI_LOG(Repo, Verbose, << "Http POST request details:\n" << utility::conversions::to_utf8string(request.to_string()));
 
         // Add auth headers after logging
-        for (auto& pair : authHeaders)
-        {
-            request.headers().add(pair.first, pair.second);
-        }
+        addHeaders(authHeaders);
 
         return client.request(request);
     }
 
-    std::optional<web::json::value> HttpClientHelper::HandlePost(
+    pplx::task<std::optional<web::json::value>> HttpClientHelper::HandlePost(
         const utility::string_t& uri,
         const web::json::value& body,
         const HttpClientHelper::HttpRequestHeaders& headers,
         const HttpClientHelper::HttpRequestHeaders& authHeaders,
-        const HttpResponseHandler& customHandler) const try
+        const HttpResponseHandler& customHandler) const
     {
-        web::http::http_response httpResponse;
-        Post(uri, body, headers, authHeaders).then([&httpResponse](const web::http::http_response& response)
+        return Post(uri, body, headers, authHeaders).then([this, customHandler](const web::http::http_response& response) -> std::optional<web::json::value>
             {
-                httpResponse = response;
-            }).wait();
+                try
+                {
+                    if (customHandler)
+                    {
+                        auto handlerResult = customHandler(response);
+                        if (!handlerResult.UseDefaultHandling)
+                        {
+                            return std::move(handlerResult.Result);
+                        }
+                    }
 
-        if (customHandler)
-        {
-            auto handlerResult = customHandler(httpResponse);
-            if (!handlerResult.UseDefaultHandling)
-            {
-                return std::move(handlerResult.Result);
-            }
-        }
-
-        return ValidateAndExtractResponse(httpResponse);
-    }
-    catch (web::http::http_exception& exception)
-    {
-        RethrowAsWilException(exception);
+                    return ValidateAndExtractResponse(response);
+                }
+                catch (web::http::http_exception& exception)
+                {
+                    RethrowAsWilException(exception);
+                }
+            });
     }
 
     pplx::task<web::http::http_response> HttpClientHelper::Get(
@@ -132,54 +133,55 @@ namespace AppInstaller::Http
         const HttpClientHelper::HttpRequestHeaders& authHeaders) const
     {
         AICLI_LOG(Repo, Info, << "Sending http GET request to: " << utility::conversions::to_utf8string(uri));
-        web::http::client::http_client client = GetClient(uri);
+        web::http::client::http_client& client = GetClient(uri);
         web::http::http_request request{ web::http::methods::GET };
         request.headers().set_content_type(web::http::details::mime_types::application_json);
 
-        // Add headers
-        for (auto& pair : headers)
+        auto addHeaders = [&](const HttpRequestHeaders& headerMap)
         {
-            request.headers().add(pair.first, pair.second);
-        }
+            for (const auto& pair : headerMap)
+            {
+                request.headers().add(pair.first, pair.second);
+            }
+        };
+
+        addHeaders(headers);
         EnsureDefaultUserAgent(request);
 
         AICLI_LOG(Repo, Verbose, << "Http GET request details:\n" << utility::conversions::to_utf8string(request.to_string()));
 
         // Add auth headers after logging
-        for (auto& pair : authHeaders)
-        {
-            request.headers().add(pair.first, pair.second);
-        }
+        addHeaders(authHeaders);
 
         return client.request(request);
     }
 
-    std::optional<web::json::value> HttpClientHelper::HandleGet(
+    pplx::task<std::optional<web::json::value>> HttpClientHelper::HandleGet(
         const utility::string_t& uri,
         const HttpClientHelper::HttpRequestHeaders& headers,
         const HttpClientHelper::HttpRequestHeaders& authHeaders,
-        const HttpResponseHandler& customHandler) const try
+        const HttpResponseHandler& customHandler) const
     {
-        web::http::http_response httpResponse;
-        Get(uri, headers, authHeaders).then([&httpResponse](const web::http::http_response& response)
+        return Get(uri, headers, authHeaders).then([this, customHandler](const web::http::http_response& response) -> std::optional<web::json::value>
             {
-                httpResponse = response;
-            }).wait();
+                try
+                {
+                    if (customHandler)
+                    {
+                        auto handlerResult = customHandler(response);
+                        if (!handlerResult.UseDefaultHandling)
+                        {
+                            return std::move(handlerResult.Result);
+                        }
+                    }
 
-        if (customHandler)
-        {
-            auto handlerResult = customHandler(httpResponse);
-            if (!handlerResult.UseDefaultHandling)
-            {
-                return std::move(handlerResult.Result);
-            }
-        }
-
-        return ValidateAndExtractResponse(httpResponse);
-    }
-    catch (web::http::http_exception& exception)
-    {
-        RethrowAsWilException(exception);
+                    return ValidateAndExtractResponse(response);
+                }
+                catch (web::http::http_exception& exception)
+                {
+                    RethrowAsWilException(exception);
+                }
+            });
     }
 
     void HttpClientHelper::SetPinningConfiguration(const Certificates::PinningConfiguration& configuration, std::shared_ptr<ThreadLocalStorage::ThreadGlobals> threadGlobals)
@@ -190,17 +192,30 @@ namespace AppInstaller::Http
             });
     }
 
-    web::http::client::http_client HttpClientHelper::GetClient(const utility::string_t& uri) const
+    web::http::client::http_client& HttpClientHelper::GetClient(const utility::string_t& uri) const
     {
-        web::http::client::http_client client{ uri, m_clientConfig };
+        // Key on scheme+authority to reuse connections to the same host.
+        web::uri parsedUri{ uri };
+        const std::string key = utility::conversions::to_utf8string(parsedUri.scheme()) + "://" +
+            utility::conversions::to_utf8string(parsedUri.authority().to_string());
 
-        // Add default custom handlers if any.
-        if (m_defaultRequestHandlerStage)
+        auto it = m_clientCache.find(key);
+        if (it == m_clientCache.end())
         {
-            client.add_handler(m_defaultRequestHandlerStage);
+            // Construct the base URI (scheme + authority only) for the client.
+            web::uri baseUri{ utility::conversions::to_utf16string(key) };
+            web::http::client::http_client client{ baseUri, m_clientConfig };
+
+            // Add default custom handlers if any.
+            if (m_defaultRequestHandlerStage)
+            {
+                client.add_handler(m_defaultRequestHandlerStage);
+            }
+
+            it = m_clientCache.emplace(key, std::move(client)).first;
         }
 
-        return client;
+        return it->second;
     }
 
     std::optional<web::json::value> HttpClientHelper::ValidateAndExtractResponse(const web::http::http_response& response) const

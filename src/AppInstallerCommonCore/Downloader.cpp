@@ -28,6 +28,16 @@ namespace AppInstaller::Utility
 {
     namespace
     {
+        // Cached wide-string form of the default user-agent.  GetDefaultUserAgent() builds its
+        // value from the package/client version strings which are constant for the lifetime of the
+        // process, so converting once to UTF-16 and reusing the result avoids a repeated heap
+        // allocation and string conversion on every download or header request.
+        const std::wstring& GetDefaultUserAgentWide()
+        {
+            static const std::wstring s_defaultUserAgent = Utility::ConvertToUTF16(Runtime::GetDefaultUserAgent().get());
+            return s_defaultUserAgent;
+        }
+
         std::wstring GetHttpQueryString(const wil::unique_hinternet& urlFile, DWORD queryProperty)
         {
             std::wstring result = {};
@@ -137,7 +147,7 @@ namespace AppInstaller::Utility
 
         AICLI_LOG(Core, Info, << "WinINet downloading from url: " << url);
 
-        auto agentWide = Utility::ConvertToUTF16(Runtime::GetDefaultUserAgent().get());
+        const std::wstring& agentWide = GetDefaultUserAgentWide();
         wil::unique_hinternet session;
 
         const auto& proxyUri = Network().GetProxyUri();
@@ -294,7 +304,7 @@ namespace AppInstaller::Utility
         HttpClient client(filter);
         client.DefaultRequestHeaders().Connection().Clear();
         client.DefaultRequestHeaders().Append(L"Connection", L"close");
-        client.DefaultRequestHeaders().UserAgent().ParseAdd(Utility::ConvertToUTF16(Runtime::GetDefaultUserAgent().get()));
+        client.DefaultRequestHeaders().UserAgent().ParseAdd(GetDefaultUserAgentWide());
 
         winrt::Windows::Foundation::Uri uri{ Utility::ConvertToUTF16(url) };
         HttpRequestMessage request(HttpMethod::Head(), uri);
@@ -319,7 +329,10 @@ namespace AppInstaller::Utility
 
         for (const auto& header : response.Headers())
         {
-            result.emplace(Utility::FoldCase(static_cast<std::string_view>(Utility::ConvertToUTF8(header.Key()))), Utility::ConvertToUTF8(header.Value()));
+            // Normalise the key to lowercase UTF-8 once on arrival so that
+            // callers can look up headers with pre-normalised keys directly.
+            std::string key = Utility::ConvertToUTF8(header.Key());
+            result.emplace(Utility::FoldCase(key), Utility::ConvertToUTF8(header.Value()));
         }
 
         return result;

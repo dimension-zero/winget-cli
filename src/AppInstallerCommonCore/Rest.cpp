@@ -4,6 +4,7 @@
 #include "AppInstallerStrings.h"
 #include "winget/Rest.h"
 #include <winget/JsonUtil.h>
+#include <unordered_set>
 
 namespace AppInstaller::Rest
 {
@@ -37,21 +38,16 @@ namespace AppInstaller::Rest
         return builder.to_string();
     }
 
-    utility::string_t MakeQueryParam(std::string_view queryName, const std::string& queryValue)
-    {
-        std::string queryParam;
-        queryParam.append(queryName).append("=").append(queryValue);
-
-        return utility::conversions::to_string_t(queryParam);
-    }
-
     utility::string_t AppendQueryParamsToUri(const utility::string_t& uri, const std::map<std::string_view, std::string>& queryParameters)
     {
         web::http::uri_builder builder{ uri };
 
         for (auto& pair : queryParameters)
         {
-            builder.append_query(MakeQueryParam(pair.first, pair.second), true);
+            builder.append_query(
+                utility::conversions::to_string_t(std::string{ pair.first }),
+                utility::conversions::to_string_t(pair.second),
+                true);
         }
 
         return builder.to_string();
@@ -59,13 +55,17 @@ namespace AppInstaller::Rest
 
     std::vector<std::string> GetUniqueItems(const std::vector<std::string>& list)
     {
-        std::set<std::string> set;
+        std::unordered_set<std::string> seen;
+        seen.reserve(list.size());
+        std::vector<std::string> result;
+        result.reserve(list.size());
         for (const auto& item : list)
         {
-            set.emplace(item);
+            if (seen.insert(item).second)
+            {
+                result.push_back(item);
+            }
         }
-
-        std::vector<std::string> result{ set.begin(), set.end() };
         return result;
     }
 }

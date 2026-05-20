@@ -161,7 +161,7 @@ namespace AppInstaller::Repository::Rest
             {
                 cacheControl = CacheControlPolicy{ httpResponse.headers().cache_control() };
                 return Http::HttpClientHelper::HttpResponseHandlerResult{ std::nullopt, true };
-            });
+            }).get();
 
         THROW_HR_IF(APPINSTALLER_CLI_ERROR_UNSUPPORTED_RESTSOURCE, !response);
 

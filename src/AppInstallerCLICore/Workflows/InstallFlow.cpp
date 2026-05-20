@@ -494,7 +494,8 @@ namespace AppInstaller::CLI::Workflow
 
         DWORD installResult = context.Get<Execution::Data::OperationReturnCode>();
         const auto& additionalSuccessCodes = context.Get<Execution::Data::Installer>()->InstallerSuccessCodes;
-        if (installResult != 0 && (std::find(additionalSuccessCodes.begin(), additionalSuccessCodes.end(), installResult) == additionalSuccessCodes.end()))
+        const std::unordered_set<DWORD> successSet(additionalSuccessCodes.begin(), additionalSuccessCodes.end());
+        if (installResult != 0 && successSet.count(installResult) == 0)
         {
             HRESULT terminationHR = m_hr;
             const auto& expectedReturnCodes = context.Get<Execution::Data::Installer>()->ExpectedReturnCodes;

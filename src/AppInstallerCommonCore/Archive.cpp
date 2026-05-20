@@ -68,7 +68,14 @@ namespace AppInstaller::Archive
 #endif
 
         std::ifstream instream{ zipPath, std::ios::in | std::ios::binary };
-        std::vector<uint8_t> data{ { std::istreambuf_iterator<char>{ instream } }, std::istreambuf_iterator<char>{} };
+
+        instream.seekg(0, std::ios::end);
+        const auto fileSize = static_cast<size_t>(instream.tellg());
+        instream.seekg(0, std::ios::beg);
+
+        std::vector<uint8_t> data;
+        data.resize(fileSize);
+        instream.read(reinterpret_cast<char*>(data.data()), fileSize);
 
         uint8_t* buffer = &data[0];
         uint64_t flag = 0;

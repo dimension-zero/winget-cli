@@ -5,6 +5,7 @@
 #include <winget/SharedThreadGlobals.h>
 #include <cpprest/http_client.h>
 #include <cpprest/json.h>
+#include <map>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -30,11 +31,11 @@ namespace AppInstaller::Http
 
         pplx::task<web::http::http_response> Post(const utility::string_t& uri, const web::json::value& body, const HttpRequestHeaders& headers = {}, const HttpRequestHeaders& authHeaders = {}) const;
 
-        std::optional<web::json::value> HandlePost(const utility::string_t& uri, const web::json::value& body, const HttpRequestHeaders& headers = {}, const HttpRequestHeaders& authHeaders = {}, const HttpResponseHandler& customHandler = {}) const;
+        pplx::task<std::optional<web::json::value>> HandlePost(const utility::string_t& uri, const web::json::value& body, const HttpRequestHeaders& headers = {}, const HttpRequestHeaders& authHeaders = {}, const HttpResponseHandler& customHandler = {}) const;
 
         pplx::task<web::http::http_response> Get(const utility::string_t& uri, const HttpRequestHeaders& headers = {}, const HttpRequestHeaders& authHeaders = {}) const;
 
-        std::optional<web::json::value> HandleGet(const utility::string_t& uri, const HttpRequestHeaders& headers = {}, const HttpRequestHeaders& authHeaders = {}, const HttpResponseHandler& customHandler = {}) const;
+        pplx::task<std::optional<web::json::value>> HandleGet(const utility::string_t& uri, const HttpRequestHeaders& headers = {}, const HttpRequestHeaders& authHeaders = {}, const HttpResponseHandler& customHandler = {}) const;
 
         void SetPinningConfiguration(const Certificates::PinningConfiguration& configuration, std::shared_ptr<ThreadLocalStorage::ThreadGlobals> threadGlobals = {});
 
@@ -44,12 +45,13 @@ namespace AppInstaller::Http
         std::optional<web::json::value> ExtractJsonResponse(const web::http::http_response& response) const;
 
     private:
-        web::http::client::http_client GetClient(const utility::string_t& uri) const;
+        web::http::client::http_client& GetClient(const utility::string_t& uri) const;
 
         // Translates a cpprestsdk http_exception to a WIL exception.
         static void RethrowAsWilException(const web::http::http_exception& exception);
 
         std::shared_ptr<web::http::http_pipeline_stage> m_defaultRequestHandlerStage;
         web::http::client::http_client_config m_clientConfig;
+        mutable std::map<std::string, web::http::client::http_client> m_clientCache;
     };
 }

@@ -4,6 +4,7 @@
 #include "winget/Locale.h"
 #include "AppInstallerStrings.h"
 #include "AppInstallerLogging.h"
+#include <mutex>
 
 namespace AppInstaller::Locale
 {
@@ -11,101 +12,76 @@ namespace AppInstaller::Locale
     {
         constexpr int MAX_LOCALE_SNAME_LEN = 85;
 
-        // We will just leak this. The module is shared as both functions will always be together.
-        HMODULE g_bcp47 = (HMODULE)(-1);
         typedef bool(WINAPI* IsWellFormedTagFunc)(PCWSTR);
         typedef HRESULT(WINAPI* GetDistanceOfClosestLanguageInListFunc)(PCWSTR, PCWSTR, wchar_t, double*);
 
-        HMODULE LoadBcp47ModuleFrom(_In_ PCWSTR moduleName)
+        static IsWellFormedTagFunc s_isWellFormed = nullptr;
+        static GetDistanceOfClosestLanguageInListFunc s_getDistance = nullptr;
+        static std::once_flag s_bcp47InitFlag;
+
+        void EnsureBcp47Functions()
         {
-            HMODULE module = LoadLibraryExW(moduleName, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-            if (module != nullptr)
+            std::call_once(s_bcp47InitFlag, []()
             {
-                // All BCP47 APIs we are interested are always exported from the same dll together. So we just pick anyone for probe.
-                IsWellFormedTagFunc func = (IsWellFormedTagFunc)(GetProcAddress(module, "IsWellFormedTag"));
-                if (func != nullptr)
+                // Try the primary DLL first; fall back to the downlevel one.
+                // We will just leak the module handle — it is shared by both functions.
+                HMODULE module = LoadLibraryExW(L"bcp47mrm.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+                if (module == nullptr)
                 {
-                    return module;
+                    // In downlevel OS, the API is exposed by bcp47langs.dll.
+                    module = LoadLibraryExW(L"bcp47langs.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
                 }
-                FreeLibrary(module);
-            }
 
-            return nullptr;
-        }
+                if (module != nullptr)
+                {
+                    s_isWellFormed = reinterpret_cast<IsWellFormedTagFunc>(GetProcAddress(module, "IsWellFormedTag"));
+                    s_getDistance  = reinterpret_cast<GetDistanceOfClosestLanguageInListFunc>(GetProcAddress(module, "GetDistanceOfClosestLanguageInList"));
 
-        HMODULE LoadBcp47Module()
-        {
-            HMODULE module = LoadBcp47ModuleFrom(L"bcp47mrm.dll");
-            if (module == nullptr)
-            {
-                // In downlevel OS, the API is exposed by bcp47langs.dll.
-                module = LoadBcp47ModuleFrom(L"bcp47langs.dll");
-            }
-
-            return module;
-        }
-
-        void InitializeBcp47Module()
-        {
-            HMODULE comparand = (HMODULE)(-1);
-            if (InterlockedCompareExchangePointer(reinterpret_cast<PVOID*>(&g_bcp47), comparand, comparand) == comparand)
-            {
-                HMODULE module = LoadBcp47Module();
-                InterlockedExchangePointer(reinterpret_cast<PVOID*>(&g_bcp47), module);
-            }
+                    // If neither function was found the module is not useful; release it.
+                    if (s_isWellFormed == nullptr && s_getDistance == nullptr)
+                    {
+                        FreeLibrary(module);
+                    }
+                }
+            });
         }
     }
 
     bool IsWellFormedBcp47Tag(std::string_view bcp47Tag)
     {
         // Before new SDK is released, we need to use LoadLibrary/GetProcAddress
-        InitializeBcp47Module();
+        EnsureBcp47Functions();
 
-        if (g_bcp47 == nullptr)
+        if (s_isWellFormed == nullptr)
         {
             // Didn't find an implementation. Just return true.
             AICLI_LOG(Core, Warning, << "bcp47 module not found.");
             return true;
         }
 
-        IsWellFormedTagFunc func = (IsWellFormedTagFunc)(GetProcAddress(g_bcp47, "IsWellFormedTag"));
-        if (func != nullptr)
-        {
-            auto wBcp47Tag = Utility::ConvertToUTF16(bcp47Tag);
-            return func(wBcp47Tag.c_str());
-        }
-
-        // Should not reach here.
-        return TRUE;
+        auto wBcp47Tag = Utility::ConvertToUTF16(bcp47Tag);
+        return s_isWellFormed(wBcp47Tag.c_str());
     }
 
     double GetDistanceOfLanguage(std::string_view target, std::string_view available)
     {
         // Before new SDK is released, we need to use LoadLibrary/GetProcAddress
-        InitializeBcp47Module();
+        EnsureBcp47Functions();
 
-        if (g_bcp47 == nullptr)
+        if (s_getDistance == nullptr)
         {
             // Didn't find an implementation. Just return 0 as no match.
             AICLI_LOG(Core, Warning, << "bcp47 module not found.");
             return 0;
         }
 
-        GetDistanceOfClosestLanguageInListFunc func =
-            (GetDistanceOfClosestLanguageInListFunc)(GetProcAddress(g_bcp47, "GetDistanceOfClosestLanguageInList"));
-        if (func != nullptr)
-        {
-            double distance = 0;
-            auto wTarget = Utility::ConvertToUTF16(target);
-            auto wAvailable = Utility::ConvertToUTF16(available);
+        double distance = 0;
+        auto wTarget = Utility::ConvertToUTF16(target);
+        auto wAvailable = Utility::ConvertToUTF16(available);
 
-            // Do not check HRESULT because the method returns ERROR_NO_MATCH on no match, which is a valid case.
-            (void)func(wTarget.c_str(), wAvailable.c_str(), L';' /* Not used, we compare one at a time */, &distance);
-            return distance;
-        }
-
-        // Should not reach here.
-        return 0;
+        // Do not check HRESULT because the method returns ERROR_NO_MATCH on no match, which is a valid case.
+        (void)s_getDistance(wTarget.c_str(), wAvailable.c_str(), L';' /* Not used, we compare one at a time */, &distance);
+        return distance;
     }
 
     std::vector<std::string> GetUserPreferredLanguages()

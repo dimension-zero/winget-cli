@@ -35,6 +35,54 @@ namespace AppInstaller::Manifest
                 return CompatibilitySet::None;
             }
         }
+
+        // Per-installer-type boolean property table.
+        // Each field corresponds to one of the DoesInstallerType* / Is*Type predicates.
+        // IsInstallerTypeCompatible is intentionally excluded because it takes two
+        // arguments and delegates to GetCompatibilitySet; it cannot be reduced to a
+        // single per-type bool.
+        struct InstallerTypeProperties
+        {
+            bool usesPackageFamilyName        : 1;
+            bool usesProductCode              : 1;
+            bool writesAppsAndFeaturesEntry   : 1;
+            bool supportsArpVersionRange      : 1;
+            bool ignoreScopeFromManifest      : 1;
+            bool requiresAdminForMachineScope : 1;
+            bool requiresRepairBehavior       : 1;
+            bool usesMsiProperties            : 1;
+            bool isArchiveType                : 1;
+            bool isPortableType               : 1;
+            bool supportsMultipleNested       : 1;
+            bool isNestedInstallerTypeSupported : 1;
+        };
+
+        // Columns (in declaration order):
+        //   usesPackageFamilyName, usesProductCode, writesAppsAndFeaturesEntry,
+        //   supportsArpVersionRange, ignoreScopeFromManifest, requiresAdminForMachineScope,
+        //   requiresRepairBehavior, usesMsiProperties, isArchiveType, isPortableType,
+        //   supportsMultipleNested, isNestedInstallerTypeSupported
+        static const std::unordered_map<InstallerTypeEnum, InstallerTypeProperties> s_installerTypeProperties =
+        {
+            { InstallerTypeEnum::Exe,      { false, true,  true,  true,  false, false, true,  false, false, false, false, true  } },
+            { InstallerTypeEnum::Inno,     { false, true,  true,  true,  false, false, true,  false, false, false, false, true  } },
+            { InstallerTypeEnum::Wix,      { false, true,  true,  true,  false, false, false, true,  false, false, false, true  } },
+            { InstallerTypeEnum::Msi,      { false, true,  true,  true,  false, false, false, true,  false, false, false, true  } },
+            { InstallerTypeEnum::Nullsoft,  { false, true,  true,  true,  false, false, true,  false, false, false, false, true  } },
+            { InstallerTypeEnum::Zip,      { false, false, false, false, false, false, false, false, true,  false, false, false } },
+            { InstallerTypeEnum::Msix,     { true,  false, false, true,  true,  true,  false, false, false, false, false, true  } },
+            { InstallerTypeEnum::Burn,     { false, true,  true,  true,  false, false, true,  false, false, false, false, true  } },
+            { InstallerTypeEnum::MSStore,  { true,  false, false, false, true,  true,  false, false, false, false, false, false } },
+            { InstallerTypeEnum::Portable, { false, true,  true,  false, true,  true,  false, false, false, true,  true,  true  } },
+            { InstallerTypeEnum::Font,     { false, false, false, false, true,  true,  false, false, false, false, true,  true  } },
+        };
+
+        const InstallerTypeProperties& GetInstallerTypeProperties(InstallerTypeEnum type)
+        {
+            static const InstallerTypeProperties s_empty{};
+            auto it = s_installerTypeProperties.find(type);
+            return it != s_installerTypeProperties.end() ? it->second : s_empty;
+        }
     }
 
     ManifestVer::ManifestVer(std::string_view version)
@@ -228,46 +276,29 @@ namespace AppInstaller::Manifest
 
     PlatformEnum ConvertToPlatformEnum(std::string_view in)
     {
-        std::string inStrLower = Utility::ToLower(in);
+        static const std::unordered_map<std::string, PlatformEnum> s_map = {
+            { "windows.desktop",    PlatformEnum::Desktop },
+            { "windows.universal",  PlatformEnum::Universal },
+        };
 
-        if (inStrLower == "windows.desktop")
-        {
-            return PlatformEnum::Desktop;
-        }
-        else if (inStrLower == "windows.universal")
-        {
-            return PlatformEnum::Universal;
-        }
-
-        return PlatformEnum::Unknown;
+        std::string lower = Utility::ToLower(in);
+        auto it = s_map.find(lower);
+        return it != s_map.end() ? it->second : PlatformEnum::Unknown;
     }
 
     PlatformEnum ConvertToPlatformEnumForMSStoreDownload(std::string_view in)
     {
-        std::string inStrLower = Utility::ToLower(in);
+        static const std::unordered_map<std::string, PlatformEnum> s_map = {
+            { "windows.desktop",     PlatformEnum::Desktop },
+            { "windows.universal",   PlatformEnum::Universal },
+            { "windows.iot",         PlatformEnum::IoT },
+            { "windows.team",        PlatformEnum::Team },
+            { "windows.holographic", PlatformEnum::Holographic },
+        };
 
-        if (inStrLower == "windows.desktop")
-        {
-            return PlatformEnum::Desktop;
-        }
-        else if (inStrLower == "windows.universal")
-        {
-            return PlatformEnum::Universal;
-        }
-        else if (inStrLower == "windows.iot")
-        {
-            return PlatformEnum::IoT;
-        }
-        else if (inStrLower == "windows.team")
-        {
-            return PlatformEnum::Team;
-        }
-        else if (inStrLower == "windows.holographic")
-        {
-            return PlatformEnum::Holographic;
-        }
-
-        return PlatformEnum::Unknown;
+        std::string lower = Utility::ToLower(in);
+        auto it = s_map.find(lower);
+        return it != s_map.end() ? it->second : PlatformEnum::Unknown;
     }
 
     ElevationRequirementEnum ConvertToElevationRequirementEnum(const std::string& in)
@@ -882,7 +913,7 @@ namespace AppInstaller::Manifest
 
     bool DoesInstallerTypeUsePackageFamilyName(InstallerTypeEnum installerType)
     {
-        return (installerType == InstallerTypeEnum::Msix || installerType == InstallerTypeEnum::MSStore);
+        return GetInstallerTypeProperties(installerType).usesPackageFamilyName;
     }
 
     bool DoAnyAppsAndFeaturesEntriesUsePackageFamilyName(const std::vector<AppsAndFeaturesEntry>& entries)
@@ -900,108 +931,57 @@ namespace AppInstaller::Manifest
 
     bool DoesInstallerTypeUseProductCode(InstallerTypeEnum installerType)
     {
-        return (
-            installerType == InstallerTypeEnum::Exe ||
-            installerType == InstallerTypeEnum::Inno ||
-            installerType == InstallerTypeEnum::Msi ||
-            installerType == InstallerTypeEnum::Nullsoft ||
-            installerType == InstallerTypeEnum::Wix ||
-            installerType == InstallerTypeEnum::Burn ||
-            installerType == InstallerTypeEnum::Portable
-            );
+        return GetInstallerTypeProperties(installerType).usesProductCode;
     }
 
     bool DoesInstallerTypeWriteAppsAndFeaturesEntry(InstallerTypeEnum installerType)
     {
-        return (
-            installerType == InstallerTypeEnum::Exe ||
-            installerType == InstallerTypeEnum::Inno ||
-            installerType == InstallerTypeEnum::Msi ||
-            installerType == InstallerTypeEnum::Nullsoft ||
-            installerType == InstallerTypeEnum::Wix ||
-            installerType == InstallerTypeEnum::Burn ||
-            installerType == InstallerTypeEnum::Portable
-            );
+        return GetInstallerTypeProperties(installerType).writesAppsAndFeaturesEntry;
     }
 
     bool DoesInstallerTypeSupportArpVersionRange(InstallerTypeEnum installerType)
     {
-        return (
-            installerType == InstallerTypeEnum::Exe ||
-            installerType == InstallerTypeEnum::Inno ||
-            installerType == InstallerTypeEnum::Msi ||
-            installerType == InstallerTypeEnum::Nullsoft ||
-            installerType == InstallerTypeEnum::Wix ||
-            installerType == InstallerTypeEnum::Burn ||
-            installerType == InstallerTypeEnum::Msix
-            );
+        return GetInstallerTypeProperties(installerType).supportsArpVersionRange;
     }
 
     bool DoesInstallerTypeIgnoreScopeFromManifest(InstallerTypeEnum installerType)
     {
-        return
-            installerType == InstallerTypeEnum::Font ||
-            installerType == InstallerTypeEnum::Portable ||
-            installerType == InstallerTypeEnum::Msix ||
-            installerType == InstallerTypeEnum::MSStore;
+        return GetInstallerTypeProperties(installerType).ignoreScopeFromManifest;
     }
 
     bool DoesInstallerTypeRequireAdminForMachineScopeInstall(InstallerTypeEnum installerType)
     {
-        return
-            installerType == InstallerTypeEnum::Font ||
-            installerType == InstallerTypeEnum::Portable ||
-            installerType == InstallerTypeEnum::MSStore ||
-            installerType == InstallerTypeEnum::Msix;
+        return GetInstallerTypeProperties(installerType).requiresAdminForMachineScope;
     }
 
     bool DoesInstallerTypeRequireRepairBehaviorForRepair(InstallerTypeEnum installerType)
     {
-        return
-            installerType == InstallerTypeEnum::Burn ||
-            installerType == InstallerTypeEnum::Inno ||
-            installerType == InstallerTypeEnum::Nullsoft ||
-            installerType == InstallerTypeEnum::Exe;
+        return GetInstallerTypeProperties(installerType).requiresRepairBehavior;
     }
 
     bool DoesInstallerTypeUseMsiProperties(InstallerTypeEnum installerType)
     {
-        return
-            installerType == InstallerTypeEnum::Msi ||
-            installerType == InstallerTypeEnum::Wix;
+        return GetInstallerTypeProperties(installerType).usesMsiProperties;
     }
 
     bool IsArchiveType(InstallerTypeEnum installerType)
     {
-        return (installerType == InstallerTypeEnum::Zip);
+        return GetInstallerTypeProperties(installerType).isArchiveType;
     }
 
     bool IsPortableType(InstallerTypeEnum installerType)
     {
-        return (installerType == InstallerTypeEnum::Portable);
+        return GetInstallerTypeProperties(installerType).isPortableType;
     }
 
     bool DoesInstallerTypeSupportMultipleNestedInstallers(InstallerTypeEnum installerType)
     {
-        return (
-            installerType == InstallerTypeEnum::Portable ||
-            installerType == InstallerTypeEnum::Font
-            );
+        return GetInstallerTypeProperties(installerType).supportsMultipleNested;
     }
 
     bool IsNestedInstallerTypeSupported(InstallerTypeEnum nestedInstallerType)
     {
-        return (
-            nestedInstallerType == InstallerTypeEnum::Exe ||
-            nestedInstallerType == InstallerTypeEnum::Inno ||
-            nestedInstallerType == InstallerTypeEnum::Msi ||
-            nestedInstallerType == InstallerTypeEnum::Nullsoft ||
-            nestedInstallerType == InstallerTypeEnum::Wix ||
-            nestedInstallerType == InstallerTypeEnum::Burn ||
-            nestedInstallerType == InstallerTypeEnum::Portable ||
-            nestedInstallerType == InstallerTypeEnum::Msix ||
-            nestedInstallerType == InstallerTypeEnum::Font
-            );
+        return GetInstallerTypeProperties(nestedInstallerType).isNestedInstallerTypeSupported;
     }
 
     bool IsInstallerTypeCompatible(InstallerTypeEnum type1, InstallerTypeEnum type2)

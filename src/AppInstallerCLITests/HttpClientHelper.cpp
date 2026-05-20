@@ -19,19 +19,19 @@ using namespace AppInstaller::Certificates;
 TEST_CASE("ExtractJsonResponse_UnsupportedMimeType", "[RestSource][RestSearch]")
 {
     HttpClientHelper helper{ GetTestRestRequestHandler(web::http::status_codes::OK, L"", web::http::details::mime_types::text_plain) };
-    REQUIRE_THROWS_HR(helper.HandleGet(L"https://testUri"), APPINSTALLER_CLI_ERROR_RESTAPI_UNSUPPORTED_MIME_TYPE);
+    REQUIRE_THROWS_HR(helper.HandleGet(L"https://testUri").get(), APPINSTALLER_CLI_ERROR_RESTAPI_UNSUPPORTED_MIME_TYPE);
 }
 
 TEST_CASE("ValidateAndExtractResponse_ServiceUnavailable", "[RestSource]")
 {
     HttpClientHelper helper{ GetTestRestRequestHandler(web::http::status_codes::ServiceUnavailable) };
-    REQUIRE_THROWS_HR(helper.HandleGet(L"https://testUri"), APPINSTALLER_CLI_ERROR_SERVICE_UNAVAILABLE);
+    REQUIRE_THROWS_HR(helper.HandleGet(L"https://testUri").get(), APPINSTALLER_CLI_ERROR_SERVICE_UNAVAILABLE);
 }
 
 TEST_CASE("ValidateAndExtractResponse_NotFound", "[RestSource]")
 {
     HttpClientHelper helper{ GetTestRestRequestHandler(web::http::status_codes::NotFound) };
-    REQUIRE_THROWS_HR(helper.HandleGet(L"https://testUri"), APPINSTALLER_CLI_ERROR_RESTAPI_ENDPOINT_NOT_FOUND);
+    REQUIRE_THROWS_HR(helper.HandleGet(L"https://testUri").get(), APPINSTALLER_CLI_ERROR_RESTAPI_ENDPOINT_NOT_FOUND);
 }
 
 TEST_CASE("EnsureDefaultUserAgent", "[RestSource]")
@@ -53,11 +53,11 @@ TEST_CASE("EnsureDefaultUserAgent", "[RestSource]")
 
     SECTION("GET")
     {
-        REQUIRE_NOTHROW(helper.HandleGet(L"https://testUri"));
+        REQUIRE_NOTHROW(helper.HandleGet(L"https://testUri").get());
     }
     SECTION("POST")
     {
-        REQUIRE_NOTHROW(helper.HandlePost(L"https://testUri", {}));
+        REQUIRE_NOTHROW(helper.HandlePost(L"https://testUri", {}).get());
     }
 }
 
@@ -78,7 +78,7 @@ TEST_CASE("HttpClientHelper_PinningConfiguration", "[RestSource]")
     HttpClientHelper helper;
     helper.SetPinningConfiguration(config);
 
-    REQUIRE_THROWS_HR(helper.HandleGet(L"https://github.com"), APPINSTALLER_CLI_ERROR_PINNED_CERTIFICATE_MISMATCH);
+    REQUIRE_THROWS_HR(helper.HandleGet(L"https://github.com").get(), APPINSTALLER_CLI_ERROR_PINNED_CERTIFICATE_MISMATCH);
 }
 
 TEST_CASE("HttpClientHelper_CallerCharacters", "[RestSource]")
@@ -87,5 +87,5 @@ TEST_CASE("HttpClientHelper_CallerCharacters", "[RestSource]")
     headers.emplace(web::http::header_names::user_agent, AppInstaller::JSON::GetUtilityString(AppInstaller::Runtime::GetUserAgent("\xe6\xb5\x8b\xe8\xaf\x95")));
 
     HttpClientHelper helper;
-    REQUIRE_THROWS_HR(helper.HandleGet(L"https://github.com", headers), APPINSTALLER_CLI_ERROR_RESTAPI_UNSUPPORTED_MIME_TYPE);
+    REQUIRE_THROWS_HR(helper.HandleGet(L"https://github.com", headers).get(), APPINSTALLER_CLI_ERROR_RESTAPI_UNSUPPORTED_MIME_TYPE);
 }

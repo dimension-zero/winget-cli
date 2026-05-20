@@ -60,7 +60,7 @@ namespace AppInstaller::Repository::Rest
             std::vector<PackageVersionKey> GetVersionKeys() const override
             {
                 std::shared_ptr<const RestSource> source = GetReferenceSource();
-                std::scoped_lock versionsLock{ m_packageVersionsLock };
+                std::shared_lock<std::shared_mutex> versionsLock{ m_packageVersionsLock };
 
                 std::vector<PackageVersionKey> result;
                 for (const auto& versionInfo : m_package.Versions)
@@ -74,7 +74,7 @@ namespace AppInstaller::Repository::Rest
 
             std::shared_ptr<IPackageVersion> GetLatestVersion() const override
             {
-                std::scoped_lock versionsLock{ m_packageVersionsLock };
+                std::shared_lock<std::shared_mutex> versionsLock{ m_packageVersionsLock };
                 return GetLatestVersionInternal();
             }
 
@@ -134,7 +134,7 @@ namespace AppInstaller::Repository::Rest
                 // have the results in the package.
                 if (versionInfo.VersionAndChannel.GetVersion().IsUnknown() && !versionInfo.Manifest)
                 {
-                    std::scoped_lock versionsLock{ m_packageVersionsLock };
+                    std::unique_lock<std::shared_mutex> versionsLock{ m_packageVersionsLock };
                     if (m_package.Versions.size() == 1 && m_package.Versions[0].VersionAndChannel.GetVersion().IsUnknown() && !m_package.Versions[0].Manifest)
                     {
                         SearchRequest request;
@@ -195,7 +195,7 @@ namespace AppInstaller::Repository::Rest
 
             IRestClient::Package m_package;
             // Protects access to m_package.Versions
-            mutable std::mutex m_packageVersionsLock;
+            mutable std::shared_mutex m_packageVersionsLock;
         };
 
         void GetMultiPropertyValues(
@@ -266,7 +266,7 @@ namespace AppInstaller::Repository::Rest
 
         std::vector<Utility::LocIndString> RestPackage::GetMultiProperty(PackageMultiProperty property) const
         {
-            std::scoped_lock versionsLock{ m_packageVersionsLock };
+            std::shared_lock<std::shared_mutex> versionsLock{ m_packageVersionsLock };
             std::vector<Utility::LocIndString> result;
             PackageVersionMultiProperty mappedProperty = PackageMultiPropertyToPackageVersionMultiProperty(property);
 
@@ -414,7 +414,7 @@ namespace AppInstaller::Repository::Rest
         std::shared_ptr<IPackageVersion> RestPackage::GetVersion(const PackageVersionKey& versionKey) const
         {
             std::shared_ptr<RestSource> source = GetReferenceSource();
-            std::scoped_lock versionsLock{ m_packageVersionsLock };
+            std::shared_lock<std::shared_mutex> versionsLock{ m_packageVersionsLock };
 
             // Ensure that this key targets this (or any) source
             if (!versionKey.SourceId.empty() && versionKey.SourceId != source->GetIdentifier())
@@ -425,14 +425,17 @@ namespace AppInstaller::Repository::Rest
             std::shared_ptr<IPackageVersion> packageVersion;
             if (!versionKey.Version.empty() && !versionKey.Channel.empty())
             {
-                for (const auto& versionInfo : m_package.Versions)
-                {
-                    if (CaseInsensitiveEquals(versionInfo.VersionAndChannel.GetVersion().ToString(), versionKey.Version)
-                        && CaseInsensitiveEquals(versionInfo.VersionAndChannel.GetChannel().ToString(), versionKey.Channel))
+                // Versions is sorted by VersionAndChannel (channel ASC, version DESC within channel).
+                // Use binary search when both keys are specified so the lookup is O(log n).
+                const Utility::VersionAndChannel target{ Utility::Version(versionKey.Version), Utility::Channel(versionKey.Channel) };
+                auto lb = std::lower_bound(m_package.Versions.begin(), m_package.Versions.end(), target,
+                    [](const IRestClient::VersionInfo& info, const Utility::VersionAndChannel& val)
                     {
-                        packageVersion = std::make_shared<PackageVersion>(source, NonConstSharedFromThis(), versionInfo);
-                        break;
-                    }
+                        return info.VersionAndChannel < val;
+                    });
+                if (lb != m_package.Versions.end() && !(target < lb->VersionAndChannel))
+                {
+                    packageVersion = std::make_shared<PackageVersion>(source, NonConstSharedFromThis(), *lb);
                 }
             }
             else if (versionKey.Version.empty() && versionKey.Channel.empty())

@@ -587,7 +587,7 @@ namespace AppInstaller::MSStore
             }
 #endif
 
-            std::optional<web::json::value> displayCatalogResponseObject = httpClientHelper.HandleGet(displayCatalogApi, {}, authHeaders);
+            std::optional<web::json::value> displayCatalogResponseObject = httpClientHelper.HandleGet(displayCatalogApi, {}, authHeaders).get();
 
             if (!displayCatalogResponseObject)
             {
@@ -1064,7 +1064,7 @@ namespace AppInstaller::MSStore
             try
             {
                 licensingResponseObject = httpClientHelper.HandlePost(
-                    JSON::GetUtilityString(LicensingRestEndpoint), requestBody, requestHeaders, authHeaders);
+                    JSON::GetUtilityString(LicensingRestEndpoint), requestBody, requestHeaders, authHeaders).get();
             }
             catch (const wil::ResultException& re)
             {

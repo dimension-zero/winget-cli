@@ -162,12 +162,29 @@ namespace AppInstaller::Utility
 
     bool CaseInsensitiveEquals(std::string_view a, std::string_view b)
     {
-        return ToLower(a) == ToLower(b);
+        if (a.size() != b.size()) return false;
+        for (size_t i = 0; i < a.size(); ++i)
+        {
+            if (std::tolower(static_cast<unsigned char>(a[i])) !=
+                std::tolower(static_cast<unsigned char>(b[i])))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     bool CaseInsensitiveEquals(std::wstring_view a, std::wstring_view b)
     {
-        return ToLower(a) == ToLower(b);
+        if (a.size() != b.size()) return false;
+        for (size_t i = 0; i < a.size(); ++i)
+        {
+            if (std::towlower(a[i]) != std::towlower(b[i]))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     bool CaseInsensitiveContains(const std::vector<std::string_view>& a, std::string_view b)

@@ -5,6 +5,7 @@
 #include "Public/AppInstallerStrings.h"
 #include "Public/AppInstallerDateTime.h"
 #include "Public/winget/SharedThreadGlobals.h"
+#include <unordered_map>
 
 namespace AppInstaller::Logging
 {
@@ -27,54 +28,25 @@ namespace AppInstaller::Logging
 
     Channel GetChannelFromName(std::string_view channel)
     {
+        static const std::unordered_map<std::string, Channel> s_channelMap = {
+            { "fail",     Channel::Fail },
+            { "cli",      Channel::CLI },
+            { "sql",      Channel::SQL },
+            { "repo",     Channel::Repo },
+            { "yaml",     Channel::YAML },
+            { "core",     Channel::Core },
+            { "test",     Channel::Test },
+            { "conf",     Channel::Config },
+            { "config",   Channel::Config },
+            { "workflow", Channel::Workflow },
+            { "default",  Channel::Defaults },
+            { "defaults", Channel::Defaults },
+            { "all",      Channel::All },
+        };
+
         std::string lowerChannel = Utility::ToLower(channel);
-
-        if (lowerChannel == "fail")
-        {
-            return Channel::Fail;
-        }
-        else if (lowerChannel == "cli")
-        {
-            return Channel::CLI;
-        }
-        else if (lowerChannel == "sql")
-        {
-            return Channel::SQL;
-        }
-        else if (lowerChannel == "repo")
-        {
-            return Channel::Repo;
-        }
-        else if (lowerChannel == "yaml")
-        {
-            return Channel::YAML;
-        }
-        else if (lowerChannel == "core")
-        {
-            return Channel::Core;
-        }
-        else if (lowerChannel == "test")
-        {
-            return Channel::Test;
-        }
-        else if (lowerChannel == "conf" || lowerChannel == "config")
-        {
-            return Channel::Config;
-        }
-        else if (lowerChannel == "workflow")
-        {
-            return Channel::Workflow;
-        }
-        else if (lowerChannel == "default" || lowerChannel == "defaults")
-        {
-            return Channel::Defaults;
-        }
-        else if (lowerChannel == "all")
-        {
-            return Channel::All;
-        }
-
-        return Channel::None;
+        auto it = s_channelMap.find(lowerChannel);
+        return it != s_channelMap.end() ? it->second : Channel::None;
     }
 
     size_t GetMaxChannelNameLength() { return 4; }
@@ -86,31 +58,22 @@ namespace AppInstaller::Logging
 
     bool DiagnosticLogger::ContainsLogger(const std::string& name)
     {
-        for (auto i = m_loggers.begin(); i != m_loggers.end(); ++i)
-        {
-            if ((*i)->GetName() == name)
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return std::any_of(m_loggers.begin(), m_loggers.end(),
+            [&](const auto& logger) { return logger->GetName() == name; });
     }
 
     std::unique_ptr<ILogger> DiagnosticLogger::RemoveLogger(const std::string& name)
     {
-        std::unique_ptr<ILogger> result;
+        auto it = std::find_if(m_loggers.begin(), m_loggers.end(),
+            [&](const auto& logger) { return logger->GetName() == name; });
 
-        for (auto i = m_loggers.begin(); i != m_loggers.end(); ++i)
+        if (it == m_loggers.end())
         {
-            if ((*i)->GetName() == name)
-            {
-                result = std::move(*i);
-                m_loggers.erase(i);
-                break;
-            }
+            return {};
         }
 
+        auto result = std::move(*it);
+        m_loggers.erase(it);
         return result;
     }
 

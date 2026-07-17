@@ -698,6 +698,7 @@ namespace AppInstaller::CLI::Resource
         WINGET_DEFINE_RESOURCE_STRINGID(SortArgumentDescription);
         WINGET_DEFINE_RESOURCE_STRINGID(SortAscendingArgumentDescription);
         WINGET_DEFINE_RESOURCE_STRINGID(SortDescendingArgumentDescription);
+        WINGET_DEFINE_RESOURCE_STRINGID(OutputFormatArgumentDescription);
         WINGET_DEFINE_RESOURCE_STRINGID(SkipDependenciesArgumentDescription);
         WINGET_DEFINE_RESOURCE_STRINGID(DependenciesOnlyArgumentDescription);
         WINGET_DEFINE_RESOURCE_STRINGID(DependenciesOnlyMessage);
@@ -853,6 +854,12 @@ namespace AppInstaller::CLI::Resource
         WINGET_DEFINE_RESOURCE_STRINGID(WinGetResourceUnitThirdPartySourceAssertion);
         WINGET_DEFINE_RESOURCE_STRINGID(WinGetResourceUnitThirdPartySourceAssertionForPackage);
         WINGET_DEFINE_RESOURCE_STRINGID(WordArgumentDescription);
+        WINGET_DEFINE_RESOURCE_STRINGID(SearchExtendedArgumentDescription);
+        WINGET_DEFINE_RESOURCE_STRINGID(SearchPublisher);
+        WINGET_DEFINE_RESOURCE_STRINGID(SearchReleaseDate);
+        WINGET_DEFINE_RESOURCE_STRINGID(SearchShortDescription);
+        WINGET_DEFINE_RESOURCE_STRINGID(SearchInstalledVersion);
+        WINGET_DEFINE_RESOURCE_STRINGID(SearchLocation);
     };
 
     // Fixed strings are not localized, but we use a similar system to prevent duplication

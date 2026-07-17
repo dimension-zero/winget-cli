@@ -230,6 +230,7 @@
     <ClCompile Include="ArpHelper.cpp" />
     <ClCompile Include="Certificates.cpp" />
     <ClCompile Include="CheckpointDatabase.cpp" />
+    <ClCompile Include="ColumnarOutput.cpp" />
     <ClCompile Include="Command.cpp" />
     <ClCompile Include="Completion.cpp" />
     <ClCompile Include="CompositeSource.cpp" />

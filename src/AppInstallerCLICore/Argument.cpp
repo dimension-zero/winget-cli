@@ -195,6 +195,8 @@ namespace AppInstaller::CLI
             return { type, "ascending"_liv, "asc"_liv, ArgTypeCategory::None, ArgTypeExclusiveSet::SortDirection };
         case Execution::Args::Type::SortDescending:
             return { type, "descending"_liv, "desc"_liv, ArgTypeCategory::None, ArgTypeExclusiveSet::SortDirection };
+        case Execution::Args::Type::OutputFormat:
+            return { type, "format"_liv };
 
         // Pin command
         case Execution::Args::Type::GatedVersion:
@@ -337,6 +339,9 @@ namespace AppInstaller::CLI
         case Execution::Args::Type::ExperimentalArg:
                 return { type, "arg"_liv };
 
+        case Execution::Args::Type::SearchExtended:
+            return { type, "extended"_liv, ArgTypeCategory::None };
+
         default:
             THROW_HR(E_UNEXPECTED);
         }
@@ -460,6 +465,8 @@ namespace AppInstaller::CLI
             return Argument{ type, Resource::String::AuthenticationAccountArgumentDescription, ArgumentType::Standard, Argument::Visibility::Help };
         case Args::Type::ExperimentalArg:
             return Argument{ type, Resource::String::ExperimentalArgumentDescription, ArgumentType::Flag, ExperimentalFeature::Feature::ExperimentalArg };
+        case Args::Type::SearchExtended:
+            return Argument{ type, Resource::String::SearchExtendedArgumentDescription, ArgumentType::Flag };
         case Args::Type::Rename:
             return Argument{ type, Resource::String::RenameArgumentDescription, ArgumentType::Standard, false };
         case Args::Type::Purge:

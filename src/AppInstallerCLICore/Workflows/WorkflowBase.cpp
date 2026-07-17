@@ -4,6 +4,7 @@
 #include "WorkflowBase.h"
 #include "ExecutionContext.h"
 #include "PackageTableSortHelper.h"
+#include "ColumnarOutput.h"
 #include "PromptFlow.h"
 #include "ShowFlow.h"
 #include "Sixel.h"
@@ -323,8 +324,9 @@ namespace AppInstaller::CLI::Workflow
                 std::shared_ptr<ICompositePackage> package,
                 std::shared_ptr<IPackageVersion> installedVersion,
                 const Utility::LocIndString& availableVersion,
-                const Utility::LocIndString& source)
-                : Package(std::move(package)), InstalledPackageVersion(std::move(installedVersion)), AvailableVersion(availableVersion), Source(source)
+                const Utility::LocIndString& source,
+                std::shared_ptr<IPackageVersion> availablePackageVersion = nullptr)
+                : Package(std::move(package)), InstalledPackageVersion(std::move(installedVersion)), AvailableVersion(availableVersion), Source(source), AvailablePackageVersion(std::move(availablePackageVersion))
             {
                 Name = InstalledPackageVersion->GetProperty(PackageVersionProperty::Name);
                 Id = Package->GetProperty(PackageProperty::Id);
@@ -333,6 +335,7 @@ namespace AppInstaller::CLI::Workflow
 
             std::shared_ptr<ICompositePackage> Package;
             std::shared_ptr<IPackageVersion> InstalledPackageVersion;
+            std::shared_ptr<IPackageVersion> AvailablePackageVersion;
 
             Utility::LocIndString Name;
             Utility::LocIndString Id;
@@ -341,29 +344,177 @@ namespace AppInstaller::CLI::Workflow
             Utility::LocIndString Source;
         };
 
-        void OutputInstalledPackagesTable(Execution::Context& context, std::vector<InstalledPackagesTableLine>& lines)
+        // Publisher/Release Date/Description pulled from a package version's manifest, for extended table output.
+        struct ExtendedManifestFields
         {
-            Execution::TableOutput<5> table(context.Reporter,
-                {
-                    Resource::String::SearchName,
-                    Resource::String::SearchId,
-                    Resource::String::SearchVersion,
-                    Resource::String::AvailableHeader,
-                    Resource::String::SearchSource
-                });
+            std::string Publisher;
+            std::string ReleaseDate;
+            std::string ShortDescription;
+        };
 
-            for (auto& line : lines)
+        ExtendedManifestFields GetExtendedManifestFields(const std::shared_ptr<IPackageVersion>& packageVersion)
+        {
+            ExtendedManifestFields result;
+
+            if (!packageVersion)
             {
-                table.OutputLine({
-                    line.Name,
-                    line.Id,
-                    line.InstalledVersion,
-                    line.AvailableVersion,
-                    line.Source
-                    });
+                return result;
             }
 
-            table.Complete();
+            try
+            {
+                Manifest::Manifest manifest = packageVersion->GetManifest();
+                result.Publisher = manifest.CurrentLocalization.Get<Manifest::Localization::Publisher>();
+                result.ShortDescription = manifest.CurrentLocalization.Get<Manifest::Localization::ShortDescription>();
+                if (result.ShortDescription.empty())
+                {
+                    result.ShortDescription = manifest.CurrentLocalization.Get<Manifest::Localization::Description>();
+                }
+                if (!manifest.Installers.empty())
+                {
+                    result.ReleaseDate = manifest.Installers[0].ReleaseDate;
+                }
+                else
+                {
+                    result.ReleaseDate = manifest.DefaultInstallerInfo.ReleaseDate;
+                }
+            }
+            catch (...) {}
+
+            return result;
+        }
+
+        // The system path where a package is installed, if known.
+        std::string GetInstalledLocationMetadata(const std::shared_ptr<IPackageVersion>& installedVersion)
+        {
+            if (!installedVersion)
+            {
+                return {};
+            }
+
+            auto metadata = installedVersion->GetMetadata();
+            auto itr = metadata.find(PackageVersionMetadata::InstalledLocation);
+            return itr != metadata.end() ? itr->second : std::string{};
+        }
+
+        // Resolves the effective output format from --format, defaulting to Table when absent
+        // (value is pre-validated in Command::ValidateArguments, so a present arg always parses).
+        OutputFormat GetOutputFormat(const Execution::Context& context)
+        {
+            if (context.Args.Contains(Execution::Args::Type::OutputFormat))
+            {
+                auto format = ConvertToOutputFormat(context.Args.GetArg(Execution::Args::Type::OutputFormat));
+                if (format)
+                {
+                    return format.value();
+                }
+            }
+
+            return OutputFormat::Table;
+        }
+
+        ColumnarData BuildInstalledPackagesColumnarData(std::vector<InstalledPackagesTableLine>& lines, bool extended)
+        {
+            ColumnarData data;
+
+            if (extended)
+            {
+                data.Fields = { { "Name" }, { "Id" }, { "Version" }, { "AvailableVersion" }, { "Source" }, { "Publisher" }, { "ReleaseDate" }, { "Description" }, { "Location" } };
+
+                for (auto& line : lines)
+                {
+                    auto manifestFields = GetExtendedManifestFields(line.AvailablePackageVersion);
+                    std::string location = GetInstalledLocationMetadata(line.InstalledPackageVersion);
+
+                    data.Rows.push_back({
+                        line.Name, line.Id, line.InstalledVersion, line.AvailableVersion, line.Source,
+                        std::move(manifestFields.Publisher), std::move(manifestFields.ReleaseDate), std::move(manifestFields.ShortDescription), std::move(location)
+                        });
+                }
+            }
+            else
+            {
+                data.Fields = { { "Name" }, { "Id" }, { "Version" }, { "AvailableVersion" }, { "Source" } };
+
+                for (auto& line : lines)
+                {
+                    data.Rows.push_back({ line.Name, line.Id, line.InstalledVersion, line.AvailableVersion, line.Source });
+                }
+            }
+
+            return data;
+        }
+
+        void OutputInstalledPackagesTable(Execution::Context& context, std::vector<InstalledPackagesTableLine>& lines)
+        {
+            bool extended = context.Args.Contains(Execution::Args::Type::SearchExtended);
+            OutputFormat format = GetOutputFormat(context);
+
+            if (format != OutputFormat::Table)
+            {
+                OutputColumnarData(context, BuildInstalledPackagesColumnarData(lines, extended), format);
+                return;
+            }
+
+            if (extended)
+            {
+                Execution::TableOutput<9> table(context.Reporter,
+                    {
+                        Resource::String::SearchName,
+                        Resource::String::SearchId,
+                        Resource::String::SearchVersion,
+                        Resource::String::AvailableHeader,
+                        Resource::String::SearchSource,
+                        Resource::String::SearchPublisher,
+                        Resource::String::SearchReleaseDate,
+                        Resource::String::SearchShortDescription,
+                        Resource::String::SearchLocation
+                    });
+
+                for (auto& line : lines)
+                {
+                    auto manifestFields = GetExtendedManifestFields(line.AvailablePackageVersion);
+                    std::string location = GetInstalledLocationMetadata(line.InstalledPackageVersion);
+
+                    table.OutputLine({
+                        line.Name,
+                        line.Id,
+                        line.InstalledVersion,
+                        line.AvailableVersion,
+                        line.Source,
+                        std::move(manifestFields.Publisher),
+                        std::move(manifestFields.ReleaseDate),
+                        std::move(manifestFields.ShortDescription),
+                        std::move(location)
+                        });
+                }
+
+                table.Complete();
+            }
+            else
+            {
+                Execution::TableOutput<5> table(context.Reporter,
+                    {
+                        Resource::String::SearchName,
+                        Resource::String::SearchId,
+                        Resource::String::SearchVersion,
+                        Resource::String::AvailableHeader,
+                        Resource::String::SearchSource
+                    });
+
+                for (auto& line : lines)
+                {
+                    table.OutputLine({
+                        line.Name,
+                        line.Id,
+                        line.InstalledVersion,
+                        line.AvailableVersion,
+                        line.Source
+                        });
+                }
+
+                table.Complete();
+            }
         }
 
         void ShowMetadataField(
@@ -461,6 +612,84 @@ namespace AppInstaller::CLI::Workflow
             }
         }
 
+        // Builds one row per package from the same detail fields OutputInstalledPackagesDetails renders vertically, for --format json/csv.
+        ColumnarData BuildInstalledPackagesDetailsColumnarData(std::vector<InstalledPackagesTableLine>& lines)
+        {
+            auto joinMulti = [](const std::vector<Utility::LocIndString>& values) {
+                std::string result;
+                for (const auto& value : values)
+                {
+                    if (!result.empty())
+                    {
+                        result += "; ";
+                    }
+                    result += value.get();
+                }
+                return result;
+            };
+
+            auto metadataField = [](const IPackageVersion::Metadata& metadata, PackageVersionMetadata field) {
+                auto itr = metadata.find(field);
+                return itr != metadata.end() ? itr->second : std::string{};
+            };
+
+            ColumnarData data;
+            data.Fields = {
+                { "Name" }, { "Id" }, { "Version" }, { "Channel" }, { "Publisher" }, { "LocalIdentifier" },
+                { "PackageFamilyName" }, { "ProductCode" }, { "UpgradeCode" },
+                { "InstalledType" }, { "InstalledScope" }, { "InstalledArchitecture" }, { "InstalledLocale" }, { "InstalledLocation" },
+                { "InstalledSource" }, { "AvailableUpgrades" }
+            };
+
+            for (auto& line : lines)
+            {
+                auto metadata = line.InstalledPackageVersion->GetMetadata();
+                auto localIdentifier = line.InstalledPackageVersion->GetProperty(PackageVersionProperty::Id);
+
+                std::string installedSource;
+                auto source = line.InstalledPackageVersion->GetSource();
+                if (source.ContainsAvailablePackages())
+                {
+                    installedSource = source.GetDetails().Name;
+                }
+
+                std::string availableUpgrades;
+                Utility::Version currentVersion{ line.InstalledVersion };
+                for (const auto& available : line.Package->GetAvailable())
+                {
+                    auto latestAvailable = available->GetLatestVersion();
+                    auto availableVersion = latestAvailable->GetProperty(PackageVersionProperty::Version);
+                    if (Utility::Version{ availableVersion } > currentVersion)
+                    {
+                        if (!availableUpgrades.empty())
+                        {
+                            availableUpgrades += "; ";
+                        }
+                        availableUpgrades += available->GetSource().GetDetails().Name + " ["s + availableVersion.get() + "]"s;
+                    }
+                }
+
+                data.Rows.push_back({
+                    line.Name, line.Id, line.InstalledVersion,
+                    line.InstalledPackageVersion->GetProperty(PackageVersionProperty::Channel),
+                    line.InstalledPackageVersion->GetProperty(PackageVersionProperty::Publisher),
+                    line.Id != localIdentifier ? localIdentifier.get() : std::string{},
+                    joinMulti(line.InstalledPackageVersion->GetMultiProperty(PackageVersionMultiProperty::PackageFamilyName)),
+                    joinMulti(line.InstalledPackageVersion->GetMultiProperty(PackageVersionMultiProperty::ProductCode)),
+                    joinMulti(line.InstalledPackageVersion->GetMultiProperty(PackageVersionMultiProperty::UpgradeCode)),
+                    metadataField(metadata, PackageVersionMetadata::InstalledType),
+                    metadataField(metadata, PackageVersionMetadata::InstalledScope),
+                    metadataField(metadata, PackageVersionMetadata::InstalledArchitecture),
+                    metadataField(metadata, PackageVersionMetadata::InstalledLocale),
+                    metadataField(metadata, PackageVersionMetadata::InstalledLocation),
+                    std::move(installedSource),
+                    std::move(availableUpgrades)
+                    });
+            }
+
+            return data;
+        }
+
         // Sorts a vector of InstalledPackagesTableLine according to the user's sort preferences.
         // Resolution order: CLI args (--sort) > settings (output.sortOrder) > query-aware default.
         void SortInstalledPackagesTableLines(Execution::Context& context, std::vector<InstalledPackagesTableLine>& lines)
@@ -500,7 +729,15 @@ namespace AppInstaller::CLI::Workflow
 
             if (context.Args.Contains(Execution::Args::Type::ListDetails))
             {
-                OutputInstalledPackagesDetails(context, lines);
+                OutputFormat format = GetOutputFormat(context);
+                if (format != OutputFormat::Table)
+                {
+                    OutputColumnarData(context, BuildInstalledPackagesDetailsColumnarData(lines), format);
+                }
+                else
+                {
+                    OutputInstalledPackagesDetails(context, lines);
+                }
             }
             else
             {
@@ -969,34 +1206,194 @@ namespace AppInstaller::CLI::Workflow
         context.Add<Execution::Data::SearchResult>(context.Get<Execution::Data::Source>().Search(searchRequest));
     }
 
+    namespace
+    {
+        // Builds the same row data ReportSearchResult renders as a table, for --format json/csv.
+        ColumnarData BuildSearchColumnarData(Execution::Context& context, SearchResult& searchResult, bool extended, bool sourceIsComposite)
+        {
+            ColumnarData data;
+
+            if (extended)
+            {
+                data.Fields = { { "Name" }, { "Id" }, { "Version" }, { "MatchCriteria" }, { "Source" }, { "Publisher" }, { "ReleaseDate" }, { "Description" }, { "InstalledVersion" }, { "Location" } };
+            }
+            else
+            {
+                data.Fields = { { "Name" }, { "Id" }, { "Version" }, { "MatchCriteria" }, { "Source" } };
+            }
+
+            for (size_t i = 0; i < searchResult.Matches.size(); ++i)
+            {
+                auto latestVersion = GetAllAvailableVersions(searchResult.Matches[i].Package)->GetLatestVersion();
+                std::string source = sourceIsComposite ? static_cast<std::string>(latestVersion->GetProperty(PackageVersionProperty::SourceName)) : ""s;
+
+                std::vector<std::string> row = {
+                    latestVersion->GetProperty(PackageVersionProperty::Name),
+                    latestVersion->GetProperty(PackageVersionProperty::Id),
+                    latestVersion->GetProperty(PackageVersionProperty::Version),
+                    GetMatchCriteriaDescriptor(searchResult.Matches[i]),
+                    std::move(source)
+                };
+
+                if (extended)
+                {
+                    auto manifestFields = GetExtendedManifestFields(latestVersion);
+                    std::string installedVersionString;
+                    std::string location;
+
+                    auto installedPackage = searchResult.Matches[i].Package->GetInstalled();
+                    if (installedPackage)
+                    {
+                        auto installedVersion = installedPackage->GetLatestVersion();
+                        if (installedVersion)
+                        {
+                            installedVersionString = installedVersion->GetProperty(PackageVersionProperty::Version);
+                            location = GetInstalledLocationMetadata(installedVersion);
+                        }
+                    }
+
+                    row.push_back(std::move(manifestFields.Publisher));
+                    row.push_back(std::move(manifestFields.ReleaseDate));
+                    row.push_back(std::move(manifestFields.ShortDescription));
+                    row.push_back(std::move(installedVersionString));
+                    row.push_back(std::move(location));
+                }
+
+                data.Rows.push_back(std::move(row));
+            }
+
+            std::ignore = context;
+            return data;
+        }
+    }
+
     void ReportSearchResult(Execution::Context& context)
     {
         auto& searchResult = context.Get<Execution::Data::SearchResult>();
 
         bool sourceIsComposite = context.Get<Execution::Data::Source>().IsComposite();
-        Execution::TableOutput<5> table(context.Reporter,
-            {
-                Resource::String::SearchName,
-                Resource::String::SearchId,
-                Resource::String::SearchVersion,
-                Resource::String::SearchMatch,
-                Resource::String::SearchSource
-            });
+        bool extended = context.Args.Contains(Execution::Args::Type::SearchExtended);
 
-        for (size_t i = 0; i < searchResult.Matches.size(); ++i)
+        const SortParameters sortParams(context);
+        if (sortParams.ShouldSort)
         {
-            auto latestVersion = GetAllAvailableVersions(searchResult.Matches[i].Package)->GetLatestVersion();
-
-            table.OutputLine({
-                latestVersion->GetProperty(PackageVersionProperty::Name),
-                latestVersion->GetProperty(PackageVersionProperty::Id),
-                latestVersion->GetProperty(PackageVersionProperty::Version),
-                GetMatchCriteriaDescriptor(searchResult.Matches[i]),
-                sourceIsComposite ? static_cast<std::string>(latestVersion->GetProperty(PackageVersionProperty::SourceName)) : ""s
-                });
+            const SortField mask = ComputeSortFieldMask(sortParams.Fields);
+            SortBy(searchResult.Matches,
+                [mask](const ResultMatch& match, size_t index) {
+                    auto latestVersion = GetAllAvailableVersions(match.Package)->GetLatestVersion();
+                    return SortablePackageEntry(
+                        index,
+                        latestVersion->GetProperty(PackageVersionProperty::Name).get(),
+                        latestVersion->GetProperty(PackageVersionProperty::Id).get(),
+                        std::string_view{},
+                        latestVersion->GetProperty(PackageVersionProperty::Version).get(),
+                        latestVersion->GetProperty(PackageVersionProperty::SourceName).get(),
+                        mask);
+                },
+                sortParams);
         }
 
-        table.Complete();
+        OutputFormat format = GetOutputFormat(context);
+        if (format != OutputFormat::Table)
+        {
+            OutputColumnarData(context, BuildSearchColumnarData(context, searchResult, extended, sourceIsComposite), format);
+
+            if (searchResult.Truncated)
+            {
+                context.Reporter.Info() << '<' << Resource::String::SearchTruncated << '>' << std::endl;
+            }
+            return;
+        }
+
+        if (extended)
+        {
+            Execution::TableOutput<10> table(context.Reporter,
+                {
+                    Resource::String::SearchName,
+                    Resource::String::SearchId,
+                    Resource::String::SearchVersion,
+                    Resource::String::SearchMatch,
+                    Resource::String::SearchSource,
+                    Resource::String::SearchPublisher,
+                    Resource::String::SearchReleaseDate,
+                    Resource::String::SearchShortDescription,
+                    Resource::String::SearchInstalledVersion,
+                    Resource::String::SearchLocation
+                });
+
+            for (size_t i = 0; i < searchResult.Matches.size(); ++i)
+            {
+                auto latestVersion = GetAllAvailableVersions(searchResult.Matches[i].Package)->GetLatestVersion();
+
+                auto manifestFields = GetExtendedManifestFields(latestVersion);
+                std::string& publisher = manifestFields.Publisher;
+                std::string& releaseDate = manifestFields.ReleaseDate;
+                std::string& shortDescription = manifestFields.ShortDescription;
+
+                auto installedPackage = searchResult.Matches[i].Package->GetInstalled();
+                std::string installedVersionString = "";
+                std::string location = "";
+                if (installedPackage)
+                {
+                    auto installedVersion = installedPackage->GetLatestVersion();
+                    if (installedVersion)
+                    {
+                        installedVersionString = installedVersion->GetProperty(PackageVersionProperty::Version);
+                        auto latestAvailableVer = latestVersion->GetProperty(PackageVersionProperty::Version);
+                        if (!installedVersionString.empty() && !latestAvailableVer.empty())
+                        {
+                            if (Utility::Version(installedVersionString) < Utility::Version(latestAvailableVer))
+                            {
+                                installedVersionString += "*";
+                            }
+                        }
+
+                        location = GetInstalledLocationMetadata(installedVersion);
+                    }
+                }
+
+                table.OutputLine({
+                    latestVersion->GetProperty(PackageVersionProperty::Name),
+                    latestVersion->GetProperty(PackageVersionProperty::Id),
+                    latestVersion->GetProperty(PackageVersionProperty::Version),
+                    GetMatchCriteriaDescriptor(searchResult.Matches[i]),
+                    sourceIsComposite ? static_cast<std::string>(latestVersion->GetProperty(PackageVersionProperty::SourceName)) : ""s,
+                    std::move(publisher),
+                    std::move(releaseDate),
+                    std::move(shortDescription),
+                    std::move(installedVersionString),
+                    std::move(location)
+                    });
+            }
+
+            table.Complete();
+        }
+        else
+        {
+            Execution::TableOutput<5> table(context.Reporter,
+                {
+                    Resource::String::SearchName,
+                    Resource::String::SearchId,
+                    Resource::String::SearchVersion,
+                    Resource::String::SearchMatch,
+                    Resource::String::SearchSource
+                });
+
+            for (size_t i = 0; i < searchResult.Matches.size(); ++i)
+            {
+                auto latestVersion = GetAllAvailableVersions(searchResult.Matches[i].Package)->GetLatestVersion();
+
+                table.OutputLine({
+                    latestVersion->GetProperty(PackageVersionProperty::Name),
+                    latestVersion->GetProperty(PackageVersionProperty::Id),
+                    latestVersion->GetProperty(PackageVersionProperty::Version),
+                    GetMatchCriteriaDescriptor(searchResult.Matches[i]),
+                    sourceIsComposite ? static_cast<std::string>(latestVersion->GetProperty(PackageVersionProperty::SourceName)) : ""s
+                    });
+            }
+
+            table.Complete();
+        }
 
         if (searchResult.Truncated)
         {
@@ -1243,7 +1640,8 @@ namespace AppInstaller::CLI::Workflow
                          match.Package,
                          installedVersion,
                          availableVersion,
-                         shouldShowSource ? sourceName : Utility::LocIndString()
+                         shouldShowSource ? sourceName : Utility::LocIndString(),
+                         latestVersion
                     );
 
                     auto pinnedState = ConvertToPinTypeEnum(installedVersion->GetMetadata()[PackageVersionMetadata::PinnedState]);

@@ -119,6 +119,9 @@
     <ClCompile Include="ARPChanges.cpp">
       <Filter>Source Files\Repository</Filter>
     </ClCompile>
+    <ClCompile Include="ColumnarOutput.cpp">
+      <Filter>Source Files\CLI</Filter>
+    </ClCompile>
     <ClCompile Include="Command.cpp">
       <Filter>Source Files\CLI</Filter>
     </ClCompile>

@@ -358,3 +358,6 @@ src/WinGetUtilInterop/scripts/Nuget*
 
 # VS Code extension packages
 *.vsix
+
+# recode git-sync diary artifacts
+DIARY-*.md

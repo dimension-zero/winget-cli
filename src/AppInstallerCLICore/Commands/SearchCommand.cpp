@@ -10,10 +10,14 @@ namespace AppInstaller::CLI
 {
     using namespace AppInstaller::CLI::Execution;
     using namespace AppInstaller::CLI::Workflow;
+    using namespace AppInstaller::Utility::literals;
     using namespace std::string_view_literals;
 
     std::vector<Argument> SearchCommand::GetArguments() const
     {
+        // Compile-time count of sort field values, used to cap --sort argument count.
+        static constexpr size_t s_sortFieldCount = AppInstaller::GetExponentialEnumValuesCount(Settings::SortField::None);
+
         return {
             Argument::ForType(Execution::Args::Type::Query),
             Argument::ForType(Execution::Args::Type::Id),
@@ -29,6 +33,11 @@ namespace AppInstaller::CLI
             Argument::ForType(Execution::Args::Type::AuthenticationAccount),
             Argument::ForType(Execution::Args::Type::AcceptSourceAgreements),
             Argument::ForType(Execution::Args::Type::ListVersions),
+            Argument::ForType(Execution::Args::Type::SearchExtended),
+            Argument{ Execution::Args::Type::Sort, Resource::String::SortArgumentDescription, ArgumentType::Standard }.SetCountLimit(s_sortFieldCount),
+            Argument{ Execution::Args::Type::SortAscending, Resource::String::SortAscendingArgumentDescription, ArgumentType::Flag },
+            Argument{ Execution::Args::Type::SortDescending, Resource::String::SortDescendingArgumentDescription, ArgumentType::Flag },
+            Argument{ Execution::Args::Type::OutputFormat, Resource::String::OutputFormatArgumentDescription, ArgumentType::Standard },
         };
     }
 
@@ -73,6 +82,19 @@ namespace AppInstaller::CLI
     void SearchCommand::ValidateArgumentsInternal(Args& execArgs) const
     {
         Argument::ValidateCommonArguments(execArgs);
+
+        if (execArgs.Contains(Execution::Args::Type::Sort))
+        {
+            for (const auto& arg : *execArgs.GetArgs(Execution::Args::Type::Sort))
+            {
+                if (Settings::ConvertToSortField(arg) == Settings::SortField::Available)
+                {
+                    throw CommandException(Resource::String::InvalidArgumentValueError(
+                        ArgumentCommon::ForType(Execution::Args::Type::Sort).Name,
+                        Utility::Join(", "_liv, std::vector<Utility::LocIndString>{ "name"_lis, "id"_lis, "version"_lis, "source"_lis, "relevance"_lis })));
+                }
+            }
+        }
     }
 
     void SearchCommand::ExecuteInternal(Context& context) const

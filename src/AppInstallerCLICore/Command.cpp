@@ -4,6 +4,7 @@
 #include "Command.h"
 #include "Resources.h"
 #include "Sixel.h"
+#include "Workflows/ColumnarOutput.h"
 #include <winget/UserSettings.h>
 #include <AppInstallerRuntime.h>
 #include <winget/Locale.h>
@@ -816,6 +817,15 @@ namespace AppInstaller::CLI
                         "name"_lis, "id"_lis, "version"_lis, "source"_lis, "available"_lis, "relevance"_lis });
                     throw CommandException(Resource::String::InvalidArgumentValueError(ArgumentCommon::ForType(Execution::Args::Type::Sort).Name, validOptions));
                 }
+            }
+        }
+
+        if (execArgs.Contains(Execution::Args::Type::OutputFormat))
+        {
+            if (!Workflow::ConvertToOutputFormat(execArgs.GetArg(Execution::Args::Type::OutputFormat)))
+            {
+                auto validOptions = Utility::Join(", "_liv, std::vector<Utility::LocIndString>{ "json"_lis, "csv"_lis });
+                throw CommandException(Resource::String::InvalidArgumentValueError(ArgumentCommon::ForType(Execution::Args::Type::OutputFormat).Name, validOptions));
             }
         }
 

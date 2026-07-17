@@ -536,6 +536,10 @@ They can be configured through the settings file 'winget settings'.</value>
     <value>Sort results in descending order</value>
     <comment>Description for the --descending (--desc) flag that sets descending sort direction for output.</comment>
   </data>
+  <data name="OutputFormatArgumentDescription" xml:space="preserve">
+    <value>Output results as json or csv instead of a table</value>
+    <comment>Description for the --format argument used to select json or csv output.</comment>
+  </data>
   <data name="SourceAddAlreadyExistsDifferentArg" xml:space="preserve">
     <value>A source with the given name already exists and refers to a different location:</value>
   </data>
@@ -3648,5 +3652,23 @@ An unlocalized JSON fragment will follow on another line.</comment>
   </data>
   <data name="WINGET_CONFIG_ERROR_PROCESSOR_HASH_MISMATCH" xml:space="preserve">
     <value>The DSC processor hash provided does not match hash of the target file.</value>
+  </data>
+  <data name="SearchExtendedArgumentDescription" xml:space="preserve">
+    <value>Show extended columns (Publisher, Release Date, Description, Installed)</value>
+  </data>
+  <data name="SearchPublisher" xml:space="preserve">
+    <value>Publisher</value>
+  </data>
+  <data name="SearchReleaseDate" xml:space="preserve">
+    <value>Release Date</value>
+  </data>
+  <data name="SearchShortDescription" xml:space="preserve">
+    <value>Description</value>
+  </data>
+  <data name="SearchInstalledVersion" xml:space="preserve">
+    <value>Installed</value>
+  </data>
+  <data name="SearchLocation" xml:space="preserve">
+    <value>Location</value>
   </data>
 </root>

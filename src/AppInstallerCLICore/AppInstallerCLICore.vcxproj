@@ -367,6 +367,7 @@
     <ClInclude Include="Workflows\UninstallFlow.h" />
     <ClInclude Include="Workflows\UpdateFlow.h" />
     <ClInclude Include="Workflows\PackageTableSortHelper.h" />
+    <ClInclude Include="Workflows\ColumnarOutput.h" />
     <ClInclude Include="Workflows\WorkflowBase.h" />
   </ItemGroup>
   <ItemGroup>
@@ -461,6 +462,7 @@
     <ClCompile Include="Workflows\UpdateFlow.cpp" />
     <ClCompile Include="Workflows\WorkflowBase.cpp" />
     <ClCompile Include="Workflows\PackageTableSortHelper.cpp" />
+    <ClCompile Include="Workflows\ColumnarOutput.cpp" />
   </ItemGroup>
   <ItemGroup>
     <None Include="packages.config" />

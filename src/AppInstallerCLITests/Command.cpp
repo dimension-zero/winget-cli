@@ -6,6 +6,7 @@
 #include <AppInstallerStrings.h>
 #include <Commands/ListCommand.h>
 #include <Commands/RootCommand.h>
+#include <Commands/SearchCommand.h>
 #include <winget/UserSettings.h>
 
 using namespace std::string_literals;
@@ -686,5 +687,85 @@ TEST_CASE("EnsureListSortFieldCountMatchesLimit", "[command]")
     // The product's configured limit must match Max: adding a new field
     // without bumping Max (or changing limit) will fail this check.
     REQUIRE((1u << sortLimit) == static_cast<uint32_t>(Settings::SortField::Max));
+}
+
+TEST_CASE("EnsureSearchSortFieldCountMatchesLimit", "[command]")
+{
+    SearchCommand searchCommand({});
+    const auto& args = searchCommand.GetArguments();
+
+    size_t sortLimit = 0;
+    for (const auto& arg : args)
+    {
+        if (arg.ExecArgType() == Args::Type::Sort)
+        {
+            sortLimit = arg.Limit();
+            break;
+        }
+    }
+
+    // Same invariant as the list command: the search sort limit must track SortField::Max.
+    REQUIRE((1u << sortLimit) == static_cast<uint32_t>(Settings::SortField::Max));
+}
+
+TEST_CASE("ValidateArguments_SearchRejectsSortByAvailable", "[command]")
+{
+    // Search results have no installed/available split, so sorting by "available"
+    // is meaningless there and must be rejected rather than silently ignored.
+    TestUserSettings testSettings;
+    SearchCommand searchCommand({});
+
+    Args args;
+    args.AddArg(Args::Type::Sort, "available"sv);
+
+    REQUIRE_THROWS_AS(searchCommand.ValidateArguments(args), CommandException);
+}
+
+TEST_CASE("ValidateArguments_SearchAcceptsValidSortFields", "[command]")
+{
+    TestUserSettings testSettings;
+    SearchCommand searchCommand({});
+
+    for (const auto& field : { "name"sv, "id"sv, "version"sv, "source"sv, "relevance"sv })
+    {
+        Args args;
+        args.AddArg(Args::Type::Sort, field);
+        REQUIRE_NOTHROW(searchCommand.ValidateArguments(args));
+    }
+}
+
+TEST_CASE("ValidateArguments_OutputFormatRejectsInvalidValue", "[command]")
+{
+    TestUserSettings testSettings;
+
+    SearchCommand searchCommand({});
+    ListCommand listCommand({});
+
+    Args searchArgs;
+    searchArgs.AddArg(Args::Type::OutputFormat, "bogus"sv);
+    REQUIRE_THROWS_AS(searchCommand.ValidateArguments(searchArgs), CommandException);
+
+    Args listArgs;
+    listArgs.AddArg(Args::Type::OutputFormat, "xml"sv);
+    REQUIRE_THROWS_AS(listCommand.ValidateArguments(listArgs), CommandException);
+}
+
+TEST_CASE("ValidateArguments_OutputFormatAcceptsJsonAndCsv", "[command]")
+{
+    TestUserSettings testSettings;
+
+    SearchCommand searchCommand({});
+    ListCommand listCommand({});
+
+    for (const auto& format : { "json"sv, "csv"sv, "JSON"sv, "CSV"sv })
+    {
+        Args searchArgs;
+        searchArgs.AddArg(Args::Type::OutputFormat, format);
+        REQUIRE_NOTHROW(searchCommand.ValidateArguments(searchArgs));
+
+        Args listArgs;
+        listArgs.AddArg(Args::Type::OutputFormat, format);
+        REQUIRE_NOTHROW(listCommand.ValidateArguments(listArgs));
+    }
 }
 

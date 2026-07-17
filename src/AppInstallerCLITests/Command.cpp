@@ -716,6 +716,7 @@ TEST_CASE("ValidateArguments_SearchRejectsSortByAvailable", "[command]")
     SearchCommand searchCommand({});
 
     Args args;
+    args.AddArg(Args::Type::Query, "test"sv);
     args.AddArg(Args::Type::Sort, "available"sv);
 
     REQUIRE_THROWS_AS(searchCommand.ValidateArguments(args), CommandException);
@@ -729,6 +730,7 @@ TEST_CASE("ValidateArguments_SearchAcceptsValidSortFields", "[command]")
     for (const auto& field : { "name"sv, "id"sv, "version"sv, "source"sv, "relevance"sv })
     {
         Args args;
+        args.AddArg(Args::Type::Query, "test"sv);
         args.AddArg(Args::Type::Sort, field);
         REQUIRE_NOTHROW(searchCommand.ValidateArguments(args));
     }
@@ -742,6 +744,7 @@ TEST_CASE("ValidateArguments_OutputFormatRejectsInvalidValue", "[command]")
     ListCommand listCommand({});
 
     Args searchArgs;
+    searchArgs.AddArg(Args::Type::Query, "test"sv);
     searchArgs.AddArg(Args::Type::OutputFormat, "bogus"sv);
     REQUIRE_THROWS_AS(searchCommand.ValidateArguments(searchArgs), CommandException);
 
@@ -760,6 +763,7 @@ TEST_CASE("ValidateArguments_OutputFormatAcceptsJsonAndCsv", "[command]")
     for (const auto& format : { "json"sv, "csv"sv, "JSON"sv, "CSV"sv })
     {
         Args searchArgs;
+        searchArgs.AddArg(Args::Type::Query, "test"sv);
         searchArgs.AddArg(Args::Type::OutputFormat, format);
         REQUIRE_NOTHROW(searchCommand.ValidateArguments(searchArgs));
 

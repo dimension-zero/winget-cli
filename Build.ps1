@@ -172,7 +172,7 @@ if ($Force) {
 }
 
 # 6. Construct MSBuild Arguments
-$msbuildArgs = @("src\AppInstallerCLI.sln", "-target:Build", "-property:Configuration=$Configuration", "-property:Platform=$Platform")
+$msbuildArgs = @("src\AppInstallerCLI.sln", "-target:Build", "-property:Configuration=$Configuration", "-property:Platform=$Platform", "-property:PreferredToolArchitecture=x64")
 
 if ($selectedToolset) {
     Write-Host "Automatically selected Spectre-aligned toolset version: $selectedToolset" -ForegroundColor Green
